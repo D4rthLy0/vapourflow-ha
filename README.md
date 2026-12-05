@@ -1,12 +1,12 @@
 # VapourFlow fan for Home Assistant (unofficial)
 
-> ✅ **Update 13 Nov 2026: live readings work, through an ESPHome Bluetooth proxy.** Earlier versions of this page said the temperature and humidity weren't live. That turned out to depend on **which Bluetooth adapter Home Assistant uses**. Through the host's own Bluetooth adapter (BlueZ), the fan kept returning a frozen snapshot. Through an **ESPHome Bluetooth proxy** (an M5Stack Atom Lite about 3 m from the fan), the same reads are live: humidity rose from 45 % to 58 % within two minutes of boiling a kettle under the fan, and the intake/extract and boost flags followed what the fan was doing. See [What we've tried](#what-weve-tried-so-far). Still experimental: please report your results.
+> ✅ **Update 13 Nov 2026: live readings work, through an ESPHome Bluetooth proxy.** Earlier versions of this page said the temperature and humidity weren't live. That turned out to depend on **which Bluetooth adapter Home Assistant uses**. Through the host's own Bluetooth adapter (BlueZ), the fan kept returning a frozen snapshot. Through an **ESPHome Bluetooth proxy** (an M5Stack Atom Lite about 3 m from the fan), the same reads are live: humidity rose from 45 % to 58 % within two minutes of boiling a kettle under the fan, and the intake/extract and boost flags followed what the fan was doing. See *What we've tried so far* below. Still experimental: please report your results.
 
 A Home Assistant custom integration that reads a **VapourFlow** ventilation fan (tested on a **WAD 150**) over Bluetooth, the same way the VapourFlow app does. No cloud, no app needed once it is set up.
 
 > 🤖 **Built with AI.** This integration and the protocol notes were produced by **Claude (Anthropic's AI, via Claude Code)** working with the owner of the fan in November 2026. The AI decompiled the old Android app to learn the Bluetooth protocol, wrote the code and tested it against a real fan. A human checked each step and noted down the fan's settings first, but please treat it as experimental and review it before you rely on it.
 
-> ⚠️ **Unofficial.** Not made by, endorsed by or connected to VapourFlow. Use at your own risk.
+> **Unofficial.** Not made by, endorsed by or connected to VapourFlow. Use at your own risk.
 
 ![Example Home Assistant dashboard built from this integration's sensors, on a Samsung Galaxy S25 Ultra](images/kitchen-dashboard-s25-ultra.jpg)
 
@@ -54,7 +54,7 @@ Each poll it repeats exactly what the official app does every time it connects, 
 | 13 Nov | Checked the planned memory (EEPROM) read before sending it | Stopped before sending anything: the "humidity" memory read (address 35, 12 bytes) returns the dynamic humidity **thresholds**, not live humidity |
 | 13 Nov | Noticed the frozen values changed once, straight after the iOS app had connected, then froze again | The values looked like a snapshot refreshed only by the app |
 | 13 Nov | Plugged in an ESPHome Bluetooth proxy (M5Stack Atom Lite) about 3 m from the fan; Home Assistant started connecting through it | **Every read became live.** Over 3 minutes held connected, temperature went 19 → 22 °C and humidity 44 → 37 % (after an earlier kettle), and `ON32` showed intake + boost |
-| 13 Nov | Second kettle test, reading every 10 s through the proxy | Humidity 45 → 58 % within about 2½ minutes; the fan switched to extract + boost, and `ON32` showed it. Normal 2-minute polls are live too |
+| 13 Nov | Second kettle test, reading every 10 s through the proxy | Humidity 45 → 58 % within about 2.5 minutes; the fan switched to extract + boost, and `ON32` showed it. Normal 2-minute polls are live too |
 
 No settings were changed at any point, and the integration has never sent an EEPROM command.
 
@@ -62,14 +62,14 @@ No settings were changed at any point, and the integration has never sent an EEP
 
 - **Use an ESPHome Bluetooth proxy near the fan.** Through the host's own adapter (a MediaTek MT7922 passed through to a Home Assistant OS VM, using BlueZ), reads kept returning the same snapshot. Through the proxy they're live. We don't know why yet: it might be BlueZ caching, or how the fan's RN4020 Bluetooth module behaves with different connections. Reports from other setups are welcome.
 - **No extra commands are needed.** The login (`123456` to `IE64`) and "check now" (`IOE08` = 1) the app sends on connect are enough. No EEPROM access is involved.
-- **The fan's radio is weak.** Even 3 m away with a clear view, the proxy only sees it at about −90 dBm, but connections still work. Mounting the proxy high up, with a clear view of the fan, helped.
+- **The fan's radio is weak.** Even 3 m away with a clear view, the proxy only sees it at about -90 dBm, but connections still work. Mounting the proxy high up, with a clear view of the fan, helped.
 
 ### Decoded since
 
 - `ON64` bytes 6–7 (big-endian) are the **water vapour pressure in pascals**. For example, 21 °C / 45 % gives 1119 Pa, which is exactly what the physics predicts. Bytes 4–5 hold a near-identical second copy. These are the same units as the dynamic humidity thresholds (78 / 157 / 300 / 546 / 950 Pa).
 - `ON32` byte 0 bits 3–7 ("external air" in the app) is the **incoming air temperature in °C**. The heater came on at 13–15 °C and went off at 16–17 °C. VapourFlow's WAD 100 datasheet says the heater only runs below 14 °C.
   While the unit is **extracting**, this sensor sits in the outgoing kitchen air, so it can read 25–31 °C during cooking. That's not the outside temperature. 31 is the largest value the 5-bit field can hold.
-- **Glitch filtering (v0.1.1):** very occasionally the fan returns a garbled frame (seen once: humidity 0 %, vapour pressure 0 Pa and incoming air 31 °C in a single poll, normal either side). Reads with humidity outside 1–100 %, vapour pressure ≤ 0 or a temperature outside −20…60 °C are now rejected and retried, and a one-off jump of 15 °C or more in the incoming air temperature is held back until the next poll confirms it. Both are logged as warnings.
+- **Glitch filtering (v0.1.1):** very occasionally the fan returns a garbled frame (seen once: humidity 0 %, vapour pressure 0 Pa and incoming air 31 °C in a single poll, normal either side). Reads with humidity outside 1–100 %, vapour pressure of 0 or less or a temperature outside -20 to 60 °C are now rejected and retried, and a one-off jump of 15 °C or more in the incoming air temperature is held back until the next poll confirms it. Both are logged as warnings.
 - `OT08` follows the temperature.
 - `ON32` byte 3 bit 0 is the unit's **pull cord**. The first pull turns it on: red LED, forced extract + boost. The second pull turns it off again (LED off, then amber/green) and returns the unit to automatic. **Correction (18 Nov 2026):** the same bit also switches on by itself for 25–40 minutes at a time, often around mealtimes, with nobody touching the cord, and once during a kettle test. The Autostat spec lists a light-switch trigger with a proportional overrun timer, so this bit is probably that input / "forced extract running", and the cord is just one way to set it.
 - The unit is controlled by a built-in **AUTOSTAT IV** humidistat. The WAD 100 datasheet gives the fan as 4.5 W (6.5 W at the higher setting) and the heater as 200 W.
@@ -87,7 +87,7 @@ No settings were changed at any point, and the integration has never sent an EEP
 
 ## Install
 
-**HACS (custom repository):** HACS → ⋮ → Custom repositories → add `https://github.com/D4rthLy0/vapourflow-ha` as type *Integration*, install **VapourFlow**, restart Home Assistant.
+**HACS (custom repository):** HACS → three-dot menu → Custom repositories → add `https://github.com/D4rthLy0/vapourflow-ha` as type *Integration*, install **VapourFlow**, restart Home Assistant.
 
 **Manual:** copy `custom_components/vapourflow` into your `config/custom_components/` folder and restart.
 
